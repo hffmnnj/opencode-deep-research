@@ -138,3 +138,63 @@ test("registeredTools_returnPlainJsonOutputForNotesWithoutOptionalFields", async
   expect((read.output?.notes as { id: string; title: string }[])[0]).toMatchObject({ id, title: "Plain note" });
   if (cleanupPlugin) cleanupPlugin();
 });
+
+/** The read tool's existing truncation notice, appended after the returned body prefix. */
+const TRUNCATION_NOTICE = /\n\[truncated at [^\]]*\]$/;
+const LONE_SURROGATE = /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF]))|(?:(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/;
+
+/** Bodies well past a 51-character share, so every note must be truncated. */
+function fixtureBody(i: number): string {
+  // 49 ASCII characters put the high surrogate of 🧪 at index 49, so a naive UTF-16 slice at 50 splits the pair.
+  return i === 0 ? `[0] ${"a".repeat(45)}🧪${"b".repeat(1200)}` : `[${i}] ${"c".repeat(1200)}`;
+}
+
+test("read_maxCharsIsOneBudgetSplitAcrossIdsWithoutSplittingCodePoints", async () => {
+  // Ten notes under maxChars=500 used to get a 500-character minimum each (5000 characters in total).
+  const f = fakeContext({ libraryPath: join(dir, "lib"), embedding: { mode: "off" } });
+  const cleanupPlugin = await setup(f.ctx);
+  const call = (name: string, input: unknown) => f.tools.find((t) => t.name === name)!.execute(input);
+  type ReadNote = { id: string; title: string; body: string; truncated: boolean; bodyChars: number };
+
+  const bodies = Array.from({ length: 10 }, (_, i) => fixtureBody(i));
+  const ids: string[] = [];
+  for (const [i, body] of bodies.entries()) {
+    const saved = await call("save", { title: `Fixture note ${i}`, summary: `Summary for fixture note ${i}.`, body });
+    ids.push(saved.output?.id as string);
+  }
+
+  const read = await call("read", { ids, maxChars: 500 });
+  const notes = read.output?.notes as ReadNote[];
+  // Strip the notice so only returned note text is measured; headers and notices are outside the budget.
+  const returned = notes.map((note) => note.body.replace(TRUNCATION_NOTICE, ""));
+  const chars = returned.map((text) => text.length);
+
+  expect(ids).toHaveLength(10);
+  expect(chars.reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(500);
+  // Fifty units per note, minus one where the boundary splits the emoji.
+  expect(chars).toEqual([49, ...Array(9).fill(50)]);
+  // Truncation flags, metadata and the notice survive, and the stored body is untouched.
+  expect(notes.map((note) => note.truncated)).toEqual(Array(10).fill(true));
+  expect(notes.map((note) => note.bodyChars)).toEqual(bodies.map((body) => body.length));
+  expect(notes.flatMap((note) => (TRUNCATION_NOTICE.test(note.body) ? [] : [note.id]))).toEqual([]);
+  // Returned text is a true prefix of the note and never splits the surrogate pair in the first fixture.
+  expect(notes.flatMap((note, i) => (bodies[i]!.startsWith(returned[i]!) ? [] : [note.id]))).toEqual([]);
+  expect(returned.filter((text) => LONE_SURROGATE.test(text))).toEqual([]);
+  // Untrusted envelope and headers (both outside the body budget) stay intact for all ten notes.
+  const content = read.content ?? "";
+  expect(content.match(/<note [^>]*untrusted="true">/g) ?? []).toHaveLength(10);
+  expect(content.match(/<\/note>/g) ?? []).toHaveLength(10);
+  for (const [i, id] of ids.entries()) {
+    expect(content).toContain(`id="${id}"`);
+    expect(content).toContain(`# Fixture note ${i}`);
+    expect(content).toContain(`summary: Summary for fixture note ${i}.`);
+  }
+
+  // 503 leaves 3 characters after floor(503 / 10) = 50; they go to the first notes, never over the cap.
+  const widened = await call("read", { ids, maxChars: 503 });
+  const widenedTotal = (widened.output?.notes as ReadNote[])
+    .map((note) => note.body.replace(TRUNCATION_NOTICE, "").length)
+    .reduce((sum, n) => sum + n, 0);
+  expect(widenedTotal).toBe(503);
+  if (cleanupPlugin) cleanupPlugin();
+});

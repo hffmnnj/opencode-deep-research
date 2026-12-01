@@ -150,7 +150,7 @@ picks up changes.
 ### Token-efficient by design
 
 - Search returns **cards**: id, title, a self-contained summary, topics, confidence, age, a stale flag and one snippet. Roughly 90 tokens each for a typical card with a snippet (measured with 4 characters per token), capped by a `maxTokens` budget.
-- `read` is progressive: `view: "card"`, then `"outline"` (headings with sizes), then `section`, then `"full"` with a `maxChars` cap.
+- `read` is progressive: `view: "card"`, then `"outline"` (headings with sizes), then `section`, then `"full"` with a `maxChars` cap. The cap is one budget for the whole call, split evenly across the requested ids (floor, with the remainder going to the first notes) and counting only note text: headers, metadata and truncation notices are outside it, so ten notes at `maxChars: 500` return at most 500 characters of note text in total. `card` and `outline` ignore `maxChars`.
 - Search is hybrid. BM25 over title, topics, summary and text is fused with embedding similarity by reciprocal rank fusion, with a small boost for verified notes. With no embedder it degrades to keyword search and says so.
 - Nothing is lost when embeddings are unavailable. Saves always succeed, and missing vectors are filled in by a background backfill or `research.reindex`.
 

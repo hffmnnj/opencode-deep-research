@@ -131,12 +131,13 @@ export function buildTools({ library, windows }: ToolDeps): ToolDef[] {
       const view = optString(input, "view") ?? "full";
       if (!["full", "outline", "card"].includes(view)) throw new ValidationError("view must be full, outline, or card");
       const sectionName = optString(input, "section");
-      const budget = optNumber(input, "maxChars", 500, 40_000) ?? 12_000;
-      const perNote = Math.max(500, Math.floor(budget / ids.length));
+      const budget = Math.floor(optNumber(input, "maxChars", 500, 40_000) ?? 12_000);
+      const perNote = Math.floor(budget / ids.length);
+      const remainder = budget % ids.length;
       const lib = await library();
       const notes: Record<string, unknown>[] = [];
       const blocks: string[] = [];
-      for (const id of ids) {
+      for (const [index, id] of ids.entries()) {
         const note = await lib.getNote(id);
         const now = Date.now();
         const meta = {
@@ -181,8 +182,14 @@ export function buildTools({ library, windows }: ToolDeps): ToolDef[] {
           if (found === undefined) throw new ValidationError(`note ${id} has no section matching '${sectionName}'`);
           body = found;
         }
-        const truncated = body.length > perNote;
-        if (truncated) body = `${body.slice(0, perNote)}\n[truncated at ${perNote} of ${body.length} chars; use section or view=outline]`;
+        const limit = perNote + (index < remainder ? 1 : 0);
+        const truncated = body.length > limit;
+        if (truncated) {
+          let end = limit;
+          const before = body.charCodeAt(end - 1), after = body.charCodeAt(end);
+          if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end--;
+          body = `${body.slice(0, end)}\n[truncated at ${end} of ${body.length} chars; use section or view=outline]`;
+        }
         notes.push({ ...meta, body, truncated });
         blocks.push(wrapUntrusted(attrs, [...header, "---", body].join("\n")));
       }
