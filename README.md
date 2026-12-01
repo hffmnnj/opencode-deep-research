@@ -34,7 +34,7 @@ Works on Linux, macOS and Windows.
 | `deep-research/verifier` | Independent auditor. Reopens the original sources and sets note confidence. |
 | `deep-research/librarian` | Curator. Merges duplicates, tightens summaries, refreshes stale notes. |
 | `tools.research.*` | The library, exposed **only in Code Mode**. No direct tools are added to your tool list. |
-| Static context hint | A short, cache-stable system hint: search the library first, load the skill unprompted when research matters, stay light for lookups. This is the entry point; disable it with `hint: false`. |
+| Static context hint | A short system hint: search the library first, load the skill unprompted when research matters, stay light for lookups. Disable it with `hint: false` if equivalent guidance is already provided. |
 
 ## Quick start
 
@@ -207,10 +207,26 @@ Options go in the plugin entry's `options` object. Every option is optional.
 | Option | Default | Notes |
 | --- | --- | --- |
 | `libraryPath` | `~/.local/share/opencode-deep-research/library` (macOS, Linux); `%LOCALAPPDATA%\opencode-deep-research\library` (Windows) | Notes, trash and index live here. Honors `XDG_DATA_HOME` on every OS; `~` and `~\` expand to your home folder. |
-| `hint` | `true` | Adds one static line to the system prompt pointing at the library. Static, so it does not break prompt caching. |
+| `hint` | `true` | Adds fixed library guidance to the system prompt while enabled. Change it in a separate test configuration or after active sessions finish. Stable wording does not guarantee provider cache hits. |
 | `models.researcher` / `verifier` / `librarian` | inherit | `provider/model#variant`. Unset means the worker inherits the parent session's model. |
 | `staleDays` | `180 / 30 / 3` | Freshness windows for `slow`, `fast`, `live`. |
 | `embedding` | `auto` | See below. |
+
+### Which `deep-research` skill is loaded?
+
+An active plugin and working `tools.research` do not prove the bundled skill
+won. OpenCode V2 2.4.1 registers compatibility skills from `.claude/skills`
+and `.agents/skills`, then configured skill sources, after package plugins.
+A later registration for the same ID replaces the earlier entry. Rearranging
+package plugins does not put this bundle after those built-in sources.
+
+In the intended worktree, inspect the resolved `deep-research` source in the
+authenticated `GET /api/skill` response, or use the
+[bounded inventory helper](https://github.com/hffmnnj/agent-skills/tree/main/skills/opencode-audit-improve)
+to compare the path without printing the content. If another source provides
+the ID, choose one owner before changing anything. Switch in a separate test
+configuration or after active sessions finish. Denying the ID removes access
+altogether; it does not select an earlier registration.
 
 ### Embeddings: use a server or run your own
 
